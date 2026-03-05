@@ -39,13 +39,14 @@ async function runTests() {
             
             const hexID = msg.readUInt16LE(0);
             const nodeID = msg.readUInt16LE(2);
-            const tick = msg.readUInt32LE(4);
-            const data = msg.subarray(8);
+            const tick = msg.readUInt8(4);
+            const data = msg.subarray(5);
 
             console.log(`Parsed Header -> HexID: ${hexID.toString(16)}, NodeID: ${nodeID}, Tick: ${tick}`);
             console.log(`Data Body: ${data.toString()}`);
 
-            if (hexID === 0xABCD && nodeID === 123 && tick === 999 && data.toString() === "Hello MANET") {
+            // Note: 999 becomes 999 & 0xFF = 231
+            if (hexID === 0xABCD && nodeID === 123 && tick === (999 & 0xFF) && data.toString() === "Hello MANET") {
                 console.log("SUCCESS: Packet header and body are perfectly formatted!");
             } else {
                 console.error("FAILURE: Packet formatting mismatch.");

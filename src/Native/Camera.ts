@@ -313,7 +313,17 @@ export default class ClientCamera extends CameraEntity {
         this.client.send(bytes);
 
         // Send via MANET Sidecar (RLNC Simulation)
-        const hexID = getHexID(this.cameraData.values.cameraX, this.cameraData.values.cameraY);
+        // Use player absolute position if available, otherwise fallback to camera position (spectators/death)
+        let hexID = 0;
+        if (this.cameraData.values.player && this.cameraData.values.player.positionData) {
+            hexID = getHexID(
+                this.cameraData.values.player.positionData.values.x,
+                this.cameraData.values.player.positionData.values.y
+            );
+        } else {
+            hexID = getHexID(this.cameraData.values.cameraX, this.cameraData.values.cameraY);
+        }
+
         const nodeID = this.client.id & 0xFFFF;
         this.game.sidecarBroadcast().writeBytes(bytes).sendWithHeader(hexID, nodeID, tick);
     }
