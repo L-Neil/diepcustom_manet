@@ -37,21 +37,20 @@ export default class SidecarClient {
 
     /**
      * Sends game data to the Rust Sidecar with a MANET header.
-     * Header (8 bytes): [HexID (2), NodeID (2), Tick (4)]
+     * Header (5 bytes): [HexID (2), NodeID (2), Tick (1)]
      */
     public sendToRust(data: Uint8Array, hexID: number, nodeID: number, tick: number) {
-        const header = Buffer.alloc(8);
+        const header = Buffer.alloc(5);
         header.writeUInt16LE(hexID, 0);
         header.writeUInt16LE(nodeID, 2);
-        header.writeUInt32LE(tick, 4);
+        header.writeUInt8(tick & 0xFF, 4); // Use 8-bit for tick
 
         const packet = Buffer.concat([header, Buffer.from(data)]);
-        
+
         this.socket.send(packet, this.rustPort, this.localHost, (err) => {
             if (err) util.log(`Failed to send to Rust: ${err}`);
         });
     }
-
     /**
      * Handles packets received from the Sidecar.
      * Restored data from RLNC is received here.
