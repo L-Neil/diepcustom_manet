@@ -925,8 +925,8 @@ class ASMConsts {
     static drawHexGrid(ctxId) {
         const ctx = Module.cp5.contexts[ctxId];
         
-        // Settings (Matching server HEX_SIZE = 500)
-        const HEX_SIZE = 500;
+        // Settings (Matching server HEX_SIZE = 1500)
+        const HEX_SIZE = 1500;
         const gridColor = "rgba(0, 255, 0, 0.6)"; // Bright Lime Green
         
         ctx.save();

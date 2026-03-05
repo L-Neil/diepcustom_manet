@@ -26,7 +26,7 @@ import ObjectEntity from "./Entity/Object";
  * Hexagonal Grid Utilities for MANET AoI Management
  * Based on Pointy Top Hexagons
  */
-const HEX_SIZE = 500; // Radius of the hexagon. Adjust based on desired cluster size.
+const HEX_SIZE = 1500; // Radius of the hexagon. Adjust based on desired cluster size.
 
 export const getHexID = (x: number, y: number): number => {
     // Convert Cartesian (x, y) to Axial (q, r)
