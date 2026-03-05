@@ -22,6 +22,35 @@ import { doVerboseLogs } from "./config";
 import { VectorAbstract } from "./Physics/Vector";
 import ObjectEntity from "./Entity/Object";
 
+/**
+ * Hexagonal Grid Utilities for MANET AoI Management
+ * Based on Pointy Top Hexagons
+ */
+const HEX_SIZE = 500; // Radius of the hexagon. Adjust based on desired cluster size.
+
+export const getHexID = (x: number, y: number): number => {
+    // Convert Cartesian (x, y) to Axial (q, r)
+    const q = (Math.sqrt(3) / 3 * x - 1 / 3 * y) / HEX_SIZE;
+    const r = (2 / 3 * y) / HEX_SIZE;
+
+    // Round to nearest hex
+    let rq = Math.round(q);
+    let rr = Math.round(r);
+    let rs = Math.round(-q - r);
+
+    const qDiff = Math.abs(rq - q);
+    const rDiff = Math.abs(rr - r);
+    const sDiff = Math.abs(rs - (-q - r));
+
+    if (qDiff > rDiff && qDiff > sDiff) rq = -rr - rs;
+    else if (rDiff > sDiff) rr = -rq - rs;
+
+    // Generate a simple 16-bit hash ID from q and r
+    // We use a simple offset to keep values positive for the uint16 conversion
+    const offset = 100; // grid offset
+    return ((rq + offset) & 0xFF) << 8 | ((rr + offset) & 0xFF);
+}
+
 /** Logs data prefixed with the Date. */
 export const log = (...args: any[]) => {
     console.log(`[${Date().split(" ")[4]}]`, ...args)

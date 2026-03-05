@@ -1,0 +1,9 @@
+[package]
+name = "sidecar"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rlnc = "0.8.7"
+rand = "0.9"
+tokio = { version = "1.0", features = ["full"] }

@@ -83,6 +83,10 @@ export interface ClientWrapper {
 }
 
 export default class Client {
+    /** Unique identifier for the client. */
+    public static lastClientId = 0;
+    public id: number = Client.lastClientId++;
+
     /** Set to true if the client socket has been terminated. */
     public terminated = false;
     /** The game tick at which the client connected. */

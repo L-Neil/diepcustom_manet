@@ -921,6 +921,40 @@ class ASMConsts {
         Module.cp5.contexts[ctxId].fillStyle = "rgb(" + r + "," + g + "," + b + ")";
     }
 
+    // draws a hexagonal grid for debugging cluster boundaries
+    static drawHexGrid(ctxId) {
+        const ctx = Module.cp5.contexts[ctxId];
+        
+        // Settings (Matching server HEX_SIZE = 500)
+        const HEX_SIZE = 500;
+        const gridColor = "rgba(0, 255, 0, 0.6)"; // Bright Lime Green
+        
+        ctx.save();
+        ctx.strokeStyle = gridColor;
+        ctx.lineWidth = 5;
+        ctx.setLineDash([30, 20]); // Larger dashes for better visibility
+
+        const range = 15;
+        for (let q = -range; q <= range; q++) {
+            for (let r = -range; r <= range; r++) {
+                const x = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3) / 2 * r);
+                const y = HEX_SIZE * (3 / 2 * r);
+
+                ctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                    const angle = 2 * Math.PI / 6 * (i + 0.5);
+                    const px = x + HEX_SIZE * Math.cos(angle);
+                    const py = y + HEX_SIZE * Math.sin(angle);
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+
     static setContextTransform(ctxId, a, b, c, d, e, f) {
         Module.cp5.contexts[ctxId].setTransform(a, b, c, d, e, f);
     }

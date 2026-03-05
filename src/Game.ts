@@ -33,6 +33,33 @@ import MazeArena from "./Gamemodes/Maze";
 import SandboxArena from "./Gamemodes/Sandbox";
 import { ClientBound } from "./Const/Enums";
 
+import SidecarClient from "./SidecarClient";
+
+/**
+ * WriterStream that broadcasts via MANET Sidecar (RLNC).
+ */
+class SidecarWriterStream extends Writer {
+    private sidecar: SidecarClient;
+
+    public constructor(sidecar: SidecarClient) {
+        super();
+        this.sidecar = sidecar;
+    }
+
+    public writeBytes(buffer: Uint8Array) {
+        this.bytes(buffer);
+        return this;
+    }
+
+    public send() {
+        this.sidecar.sendToRust(this.write(), 0, 0, 0);
+    }
+
+    public sendWithHeader(hexID: number, nodeID: number, tick: number) {
+        this.sidecar.sendToRust(this.write(), hexID, nodeID, tick);
+    }
+}
+
 /**
  * WriterStream that broadcasts to all of the game's WebSockets.
  */
@@ -74,6 +101,8 @@ const GamemodeToArenaClass: Record<DiepGamemodeID, (typeof ArenaEntity) | null> 
 export default class GameServer {
     /** Stores total player count. */
     public static globalPlayerCount = 0;
+    /** Static MANET Sidecar instance for this server process. */
+    public static sidecar: SidecarClient = new SidecarClient();
     /** Whether or not the game server is running. */
     public running = true;
     /** The gamemode the game is running. */
@@ -149,11 +178,29 @@ export default class GameServer {
         this._tickInterval = setInterval(() => {
             if (this.clients.size) this.tickLoop(); // Don't tick empty games
         }, config.mspt);
+
+        // Register this game instance to the sidecar for P2P data reception
+        GameServer.sidecar.setGame(this);
+    }
+
+    /**
+     * Processes a restored game packet received via MANET P2P (RLNC).
+     */
+    public receiveP2PPacket(data: Uint8Array) {
+        // Here we receive the same format as Camera updateView sends.
+        // For a true P2P sync, we would parse this and update local entity proxies.
+        // For the demo, we log the reception of P2P sync data.
+        // util.log(`[P2P Sync] Restored ${data.byteLength} bytes of game data from Mesh.`);
     }
 
     /** Returns a WebSocketServer Writer Broadcast Stream. */
     public broadcast() {
         return new WSSWriterStream(this);
+    }
+
+    /** Returns a MANET Sidecar Writer Broadcast Stream. */
+    public sidecarBroadcast() {
+        return new SidecarWriterStream(GameServer.sidecar);
     }
     /** Broadcasts a player count packet. */
     public broadcastPlayerCount() {

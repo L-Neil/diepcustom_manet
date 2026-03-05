@@ -26,7 +26,7 @@ import { Entity, EntityStateFlags } from "./Entity";
 import { CameraGroup, RelationsGroup } from "./FieldGroups";
 import { CameraFlags, ClientBound, levelToScore, levelToScoreTable, PhysicsFlags, Stat } from "../Const/Enums";
 import { getTankById } from "../Const/TankDefinitions";
-import { removeFast } from "../util";
+import { getHexID, removeFast } from "../util";
 
 import { compileCreation, compileUpdate } from "./UpcreateCompiler";
 import { maxPlayerLevel } from "../config";
@@ -308,7 +308,14 @@ export default class ClientCamera extends CameraEntity {
             this.compileCreation(w, creations[i]);
         }
 
-        w.send();
+        // Send via WebSocket (Original)
+        const bytes = w.write();
+        this.client.send(bytes);
+
+        // Send via MANET Sidecar (RLNC Simulation)
+        const hexID = getHexID(this.cameraData.values.cameraX, this.cameraData.values.cameraY);
+        const nodeID = this.client.id & 0xFFFF;
+        this.game.sidecarBroadcast().writeBytes(bytes).sendWithHeader(hexID, nodeID, tick);
     }
 
     /** Entity creation compiler function... Run! */
