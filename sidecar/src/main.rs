@@ -105,9 +105,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let my_id = engine.my_node_id;
             let my_hex = engine.current_hex_id;
             
+            // Map 0.0-1.0 PLR to 0-255 u8
+            let loss_byte = (engine.my_loss_rate * 255.0).clamp(0.0, 255.0) as u8;
+            
             let mut hb_packet = vec![0xBB, 0xBB];
             hb_packet.extend_from_slice(&my_hex.to_le_bytes());
             hb_packet.extend_from_slice(&my_id.to_le_bytes());
+            hb_packet.push(loss_byte);
             
             let _ = mesh_socket_d.send_to(&hb_packet, broadcast_addr).await;
         }

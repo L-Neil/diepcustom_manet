@@ -17,6 +17,7 @@ pub struct RLNCEngine {
     pub current_hex_id: u16,
     // hex_id -> { node_id -> PeerInfo }
     pub peers: HashMap<u16, HashMap<u16, PeerInfo>>,
+    pub my_loss_rate: f64, // Local EMA of packet loss rate
 }
 
 impl RLNCEngine {
@@ -27,6 +28,7 @@ impl RLNCEngine {
             my_node_id,
             current_hex_id: 0,
             peers: HashMap::new(),
+            my_loss_rate: 0.0,
         }
     }
 
@@ -61,12 +63,22 @@ impl RLNCEngine {
             (flat, count, tick)
         };
 
+        // Find the worst reported loss rate among active peers in this cluster
+        let mut max_loss_rate = 0.0;
+        if let Some(hex_peers) = self.peers.get(&hex_id) {
+            for info in hex_peers.values() {
+                if info.last_seen.elapsed() < Duration::from_secs(3) && info.reported_loss_rate > max_loss_rate {
+                    max_loss_rate = info.reported_loss_rate;
+                }
+            }
+        }
+
         let meta = MeshMetadata {
             hex_id,
             node_id,
             tick,
             n: packet_count,
-            loss_rate: 0.20,
+            loss_rate: max_loss_rate,
         };
         self.encode_and_broadcast(mesh_socket, &flat_data, meta).await
     }
@@ -85,7 +97,7 @@ impl RLNCEngine {
         }
 
         let is_leader = self.is_leader(hex_id);
-        let cluster = self.clusters.entry((hex_id, node_id)).or_insert_with(|| ClusterGeneration::new(hex_id, node_id));
+        let cluster = self.clusters.entry((hex_id, node_id)).or_insert_with(ClusterGeneration::new);
         
         cluster.is_leader = is_leader;
         cluster.last_tick = tick;
@@ -129,6 +141,7 @@ impl RLNCEngine {
 
         let encoder = Encoder::new(data.to_vec(), n)?;
         
+        // Dynamic redundancy k: based on PLR
         let safe_loss_rate = meta.loss_rate.clamp(0.0, 0.8);
         let required_sent = (n as f64 / (1.0 - safe_loss_rate)).ceil() as usize;
         let mut k = required_sent.saturating_sub(n);
@@ -148,10 +161,12 @@ impl RLNCEngine {
         let broadcast_addr: SocketAddr = "255.255.255.255:50002".parse()?;
         for coded_piece in coded_packets {
             let mut mesh_packet = Vec::new();
+            // Expanded Mesh Header (7 bytes): [HexID(2), NodeID(2), Tick(1), N(1), Total(1)]
             mesh_packet.extend_from_slice(&meta.hex_id.to_le_bytes());
             mesh_packet.extend_from_slice(&meta.node_id.to_le_bytes());
             mesh_packet.push(meta.tick);
             mesh_packet.push(n as u8);
+            mesh_packet.push(total_packets as u8);
             mesh_packet.extend_from_slice(&coded_piece);
             
             mesh_socket.send_to(&mesh_packet, broadcast_addr).await?;
@@ -160,42 +175,58 @@ impl RLNCEngine {
     }
 
     pub async fn process_mesh_symbol(&mut self, local_socket: &UdpSocket, raw_data: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-        if raw_data.len() >= 6 && raw_data[0] == 0xBB && raw_data[1] == 0xBB {
+        // HEARTBEAT processing (7 bytes: Magic(2) + HexID(2) + NodeID(2) + LossRate(1))
+        if raw_data.len() >= 7 && raw_data[0] == 0xBB && raw_data[1] == 0xBB {
             let hex_id = u16::from_le_bytes([raw_data[2], raw_data[3]]);
             let peer_id = u16::from_le_bytes([raw_data[4], raw_data[5]]);
+            let loss_rate = raw_data[6] as f64 / 255.0;
             
             let hex_peers = self.peers.entry(hex_id).or_default();
             hex_peers.insert(peer_id, PeerInfo { 
                 last_seen: Instant::now(),
+                reported_loss_rate: loss_rate,
             });
             return Ok(());
         }
 
-        if raw_data.len() < 6 { return Ok(()); }
+        // Mesh Header (7 bytes)
+        if raw_data.len() < 7 { return Ok(()); }
 
         let hex_id = u16::from_le_bytes([raw_data[0], raw_data[1]]);
         let node_id = u16::from_le_bytes([raw_data[2], raw_data[3]]);
         let tick = raw_data[4];
         let n = raw_data[5] as usize;
-        let coded_piece = &raw_data[6..];
+        let total_packets = raw_data[6] as usize;
+        let coded_piece = &raw_data[7..];
 
-        let cluster = self.clusters.entry((hex_id, node_id)).or_insert_with(|| ClusterGeneration::new(hex_id, node_id));
+        let cluster = self.clusters.entry((hex_id, node_id)).or_insert_with(ClusterGeneration::new);
         
         if node_id != self.my_node_id {
             if is_newer_tick(tick, cluster.last_tick) || cluster.decoder.is_none() {
+                // Calculate loss from previous tick
+                if cluster.expected_symbols > 0 {
+                    let loss = 1.0 - (cluster.received_symbols as f64 / cluster.expected_symbols as f64);
+                    let loss = loss.clamp(0.0, 1.0);
+                    // EMA (Exponential Moving Average) smoothing
+                    self.my_loss_rate = self.my_loss_rate * 0.8 + loss * 0.2;
+                }
+
                 cluster.last_tick = tick;
+                cluster.received_symbols = 0;
+                cluster.expected_symbols = total_packets;
+
                 let piece_len = if coded_piece.len() > n { coded_piece.len() - n } else { 0 };
                 if piece_len > 0 {
                     cluster.decoder = Some(Decoder::new(piece_len, n)?);
                 }
             }
 
+            cluster.received_symbols += 1;
+
             if let Some(ref mut decoder) = cluster.decoder {
                 if decoder.decode(coded_piece).is_ok() && decoder.is_already_decoded() {
                     if let Some(finished_decoder) = cluster.decoder.take() {
                         let restored_data = finished_decoder.get_decoded_data()?;
-                        println!("[CM] Cluster 0x{:04x} Node {} Tick {}: RESTORED!", cluster.hex_id, cluster.node_id, tick);
-                        
                         let node_addr: SocketAddr = NODE_UDP_ADDR.parse()?;
                         local_socket.send_to(&restored_data, node_addr).await?;
                     }
